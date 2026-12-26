@@ -7,6 +7,8 @@ Transparent, deterministic scoring:
 - Education Match: 20%
 """
 from dataclasses import dataclass, field
+import math
+from numbers import Real
 from typing import List, Set, Dict, Any, Optional
 from django.conf import settings
 from accounts.models import CandidateProfile, EducationLevel
@@ -20,6 +22,36 @@ EDUCATION_RANK = {
     EducationLevel.MASTER: 4,
     EducationLevel.DOCTORATE: 5,
 }
+
+DEFAULT_WEIGHTS = {
+    "SKILL": 0.60,
+    "EXPERIENCE": 0.20,
+    "EDUCATION": 0.20,
+}
+
+
+def validate_weights(weights: Dict[str, float]) -> Dict[str, float]:
+    """Return a validated copy of the three scoring weights.
+
+    Weights must be finite, non-negative real numbers that sum to 1.
+    Rejecting invalid configuration prevents misleading match percentages.
+    """
+    expected = set(DEFAULT_WEIGHTS)
+    if set(weights) != expected:
+        raise ValueError(f"Weights must contain exactly: {', '.join(sorted(expected))}")
+
+    validated = {}
+    for name, value in weights.items():
+        if isinstance(value, bool) or not isinstance(value, Real):
+            raise ValueError(f"{name} weight must be a real number")
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"{name} weight must be finite and non-negative")
+        validated[name] = float(value)
+
+    if not math.isclose(sum(validated.values()), 1.0, rel_tol=0.0, abs_tol=1e-9):
+        raise ValueError("Scoring weights must sum to 1.0")
+
+    return validated
 
 
 @dataclass
@@ -60,12 +92,9 @@ class JobMatchingService:
     """Service to calculate transparent match score and skill-gap between candidate and job."""
 
     def __init__(self, weights: Optional[Dict[str, float]] = None):
-        # Allow custom weights or fall back to settings
-        self.weights = weights or getattr(settings, 'MATCHING_WEIGHTS', {
-            'SKILL': 0.60,
-            'EXPERIENCE': 0.20,
-            'EDUCATION': 0.20,
-        })
+        configured_weights = getattr(settings, "MATCHING_WEIGHTS", DEFAULT_WEIGHTS)
+        selected_weights = weights if weights is not None else configured_weights
+        self.weights = validate_weights({**DEFAULT_WEIGHTS, **selected_weights})
 
     def calculate_match(self, candidate: CandidateProfile, job: Job) -> MatchBreakdown:
         """
@@ -144,9 +173,9 @@ class JobMatchingService:
             )
 
         # 4. Weighted Total
-        w_skill = self.weights.get('SKILL', 0.60)
-        w_exp = self.weights.get('EXPERIENCE', 0.20)
-        w_edu = self.weights.get('EDUCATION', 0.20)
+        w_skill = self.weights["SKILL"]
+        w_exp = self.weights["EXPERIENCE"]
+        w_edu = self.weights["EDUCATION"]
 
         total_score = round(
             (skill_score * w_skill) + (exp_score * w_exp) + (edu_score * w_edu),
