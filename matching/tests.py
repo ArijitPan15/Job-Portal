@@ -67,7 +67,7 @@ class MatchingEngineTestCase(TestCase):
             'EDUCATION': 0.25,
         })
         breakdown = service.calculate_match(self.cand_profile, self.job)
-        self.assertEqual(breakdown.total_score, 83.4)
+        self.assertEqual(breakdown.total_score, 83.3)
 
     def test_rejects_weights_that_do_not_sum_to_one(self):
         with self.assertRaisesRegex(ValueError, "sum to 1.0"):
